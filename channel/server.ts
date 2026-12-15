@@ -6,8 +6,8 @@
  * Claude Code session via the MCP channel contract. Messages from the
  * phone arrive over WebSocket/HTTP and are forwarded to Claude as a channel
  * notification. Claude answers through the `reply` tool, which sends the
- * answer back to the app. Tool approvals (e.g. Bash) can be confirmed
- * directly on the phone via the permission relay.
+ * answer back to the app. Fattoo: no permission relay – tool approvals never
+ * go to the phone.
  *
  * Runs on Windows, macOS and Linux (Bun ≥ 1.1).
  */
@@ -15,11 +15,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import type { CallToolResult, Notification } from '@modelcontextprotocol/sdk/types.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync,
 } from 'fs'
-import { platform } from 'os'
+import { homedir, platform } from 'os'
 import { basename, extname, join, sep } from 'path'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
@@ -43,7 +43,7 @@ import type { PhoneActionPayload } from './lib/phone-actions.ts'
 const INBOX_DIR = join(STATE_DIR, 'inbox')    // Images from the phone/glasses
 const OUTBOX_DIR = join(STATE_DIR, 'outbox')  // TTS audio and attachments from Claude
 /** Fattoo: the only folder Claude may attach files from. */
-const ATTACH_ROOT = process.env.FATTOO_OCULOS_ANEXOS || join(STATE_DIR, 'anexos')
+const ATTACH_ROOT = process.env.FATTOO_OCULOS_ANEXOS || join(homedir(), 'oculos', 'anexos') // outside ~/.claude
 const ENV_FILE = join(STATE_DIR, '.env')
 const TOKEN_FILE = join(STATE_DIR, '.channel-token')
 const PLATFORM = platform()
@@ -249,7 +249,6 @@ interface Inbound {
 const clients = new Set<Socket>()
 const activityLog: ActivityEntry[] = []
 const pendingCaptures = new Map<string, number>()     // request_id → timestamp
-const pendingPermissions = new Map<string, number>()  // request_id → timestamp
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
 const session = { seq: 0, lastMode: '' }
@@ -308,7 +307,6 @@ function expireOld(map: Map<string, number>, ttlMs: number): void {
 
 setInterval(() => {
   expireOld(pendingCaptures, C.CAPTURE_TTL_MS)
-  expireOld(pendingPermissions, C.CAPTURE_TTL_MS)
 }, C.MS_PER_MINUTE).unref()
 
 // ── Cleaning up old files ────────────────────────────────────────────────
@@ -573,38 +571,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
   }
 })
 
-// ── Permission relay: approvals from Claude Code to the phone ─────────────────
-const PERMISSION_REQUEST_METHOD = 'notifications/claude/channel/permission_request'
-const PERMISSION_VERDICT_METHOD = 'notifications/claude/channel/permission'
-const VERDICTS = ['allow', 'deny'] as const
-type Verdict = (typeof VERDICTS)[number]
-const MAX_PERMISSION_FIELD_CHARS = 500
-const MAX_TOOL_NAME_CHARS = 100
-
-function isVerdict(raw: unknown): raw is Verdict {
-  return VERDICTS.some(v => v === raw)
-}
-
-mcp.fallbackNotificationHandler = async (n: Notification): Promise<void> => {
-  if (n.method !== PERMISSION_REQUEST_METHOD) return
-  const p = n.params ?? {}
-  const requestId = typeof p.request_id === 'string' ? p.request_id.trim().toLowerCase() : ''
-  if (!RX.PERMISSION_ID.test(requestId)) {
-    log('Ignored permission request with invalid ID')
-    return
-  }
-  pendingPermissions.set(requestId, Date.now())
-  const toolName = cleanText(p.tool_name, MAX_TOOL_NAME_CHARS)
-  const sent = broadcast({
-    type: 'permission_request',
-    request_id: requestId,
-    tool_name: toolName,
-    description: cleanText(p.description, MAX_PERMISSION_FIELD_CHARS),
-    input_preview: cleanText(p.input_preview, MAX_PERMISSION_FIELD_CHARS),
-  })
-  logActivity({ direction: 'out', source: 'permission', text: `🔐 ${toolName} is waiting for approval (${requestId})` })
-  log(`🔐 Permission ${requestId} for ${toolName} forwarded to ${sent} app(s)`)
-}
+// Fattoo: permission relay removed – tool approvals never go to the phone.
 
 /** Pass the result of a phone action from the app to the waiting tool. */
 function resolveAction(rawId: unknown, rawOk: unknown, rawMessage: unknown): void {
@@ -615,15 +582,6 @@ function resolveAction(rawId: unknown, rawOk: unknown, rawMessage: unknown): voi
   const status = rawOk === true ? 'done' : 'not executed'
   resolve(`iPhone: ${status} – ${message}`)
   logActivity({ direction: 'in', source: 'iphone', text: `📱 ${status}: ${message}` })
-}
-
-function resolvePermission(rawId: unknown, rawVerdict: unknown): void {
-  const requestId = typeof rawId === 'string' ? rawId.trim().toLowerCase() : ''
-  if (!pendingPermissions.has(requestId) || !isVerdict(rawVerdict)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown or expired permission request')
-  pendingPermissions.delete(requestId)
-  void mcp.notification({ method: PERMISSION_VERDICT_METHOD, params: { request_id: requestId, behavior: rawVerdict } })
-  broadcast({ type: 'permission_resolved', request_id: requestId, behavior: rawVerdict })
-  logActivity({ direction: 'in', source: 'permission', text: `${rawVerdict === 'allow' ? '✅ allowed' : '⛔ denied'} (${requestId})` })
 }
 
 // When the Claude Code session ends, this process must end too – otherwise an orphaned
@@ -954,7 +912,6 @@ function wsChatMessage(_ws: Socket, m: Readonly<Record<string, unknown>>): void 
 
 const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   message: wsChatMessage,
-  permission: (_ws, m) => resolvePermission(m.request_id, m.behavior),
   action_result: (_ws, m) => resolveAction(m.id, m.ok, m.message),
   memory_sync: (_ws, m) => {
     memory.enabled = m.enabled !== false

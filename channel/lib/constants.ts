@@ -18,7 +18,12 @@ export const MIN_PORT = 1024
 export const MAX_PORT = 65535
 export const HTTP_DEFAULT_PORT = 80
 // Fattoo: never 0.0.0.0. Set FATTOO_OCULOS_HOST to the server's Tailscale IP; default = this machine only.
-export const LISTEN_HOST = process.env.FATTOO_OCULOS_HOST || '127.0.0.1'
+const RAW_HOST = (process.env.FATTOO_OCULOS_HOST ?? '').trim()
+if (['0.0.0.0', '::', '[::]', '*'].includes(RAW_HOST)) {
+  process.stderr.write('[fattoo-oculos] FATTOO_OCULOS_HOST cannot be a wildcard address – use the Tailscale IP\n')
+  process.exit(1)
+}
+export const LISTEN_HOST = RAW_HOST || '127.0.0.1'
 
 // ── Limits ─────────────────────────────────────────────────────────────
 export const MAX_TEXT_CHARS = 8000            // user message

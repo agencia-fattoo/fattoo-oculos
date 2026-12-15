@@ -40,13 +40,6 @@ step "Installing channel dependencies"
 (cd channel && bun install --frozen-lockfile && bun audit)
 ok "Channel ready"
 
-step "Gateway mode (optional, your own Anthropic API key)"
-if has npm && ask "Set up the gateway server?"; then
-  (cd server && npm ci && npm run build && npm audit --audit-level=high)
-  [[ -f server/.env ]] || { cp server/.env.example server/.env; warn "server/.env created – add your ANTHROPIC_API_KEY."; }
-  ok "Gateway built (start: cd server && npm start)"
-fi
-
 if [[ "$(uname)" == "Darwin" ]]; then
   step "iOS app (Mac with Xcode only)"
   if has xcodegen || { has brew && ask "Install XcodeGen via Homebrew?" && brew install xcodegen; }; then
