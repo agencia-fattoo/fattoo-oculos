@@ -19,14 +19,17 @@ enum WakeWord {
         ["oye", "claude"], ["oye", "claud"], ["oye", "clod"], ["oye", "claudi"], ["ey", "claude"], ["ei", "claude"], ["hola", "claude"],
         ["hi", "claude"], ["hallo", "claude"], ["hello", "claude"], ["ok", "claude"], ["okay", "claude"], ["he", "claude"], ["hei", "claude"],
         ["ei", "cloud"], ["ei", "clod"], ["ei", "clode"], ["hey", "clode"], ["oi", "claude"], ["oi", "cloud"], ["ola", "claude"],
+        // Fattoo: "E aí, Claudinho" / "E aí, Cláudio" (normalized: no accents)
+        ["e", "ai", "claudinho"], ["ei", "claudinho"], ["oi", "claudinho"], ["claudinho"], ["claudino"], ["e", "ai", "claudino"],
+        ["e", "ai", "claudio"], ["ei", "claudio"], ["oi", "claudio"],
         ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static let contextualStrings = ["E aí Claudinho", "Claudinho", "E aí Cláudio", "Hey Claude", "Claude"]
 
     /// Display text in the app
-    static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
+    static let displayName = "“E aí, Claudinho”, “E aí, Cláudio” ou “Ei Claude”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

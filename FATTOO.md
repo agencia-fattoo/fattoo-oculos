@@ -17,7 +17,7 @@ Tailscale.
 | Hooks do projeto removidos (um baixava skills de uma conta do GitHub que não existe mais) | Nada roda sozinho na máquina |
 | `bun install --frozen-lockfile` e SDK da Meta travado em 1.0.1 | Dependência não muda sem a gente ver |
 | Removido o gateway alternativo `server/` (API paga, escutava em 0.0.0.0) e os workflows do instalador de Windows, das capturas de tela e o `vibeworks-check` | Só gerar o app do iPhone e testar o servidor |
-| Português do Brasil como idioma padrão; "Ei Claude" / "Oi Claude" reconhecidos | Uso no Brasil |
+| Português do Brasil como idioma padrão; ativação por **"E aí, Claudinho"** (também "E aí, Cláudio" e "Ei Claude") | Uso no Brasil |
 | Sem reserva paga pela API (`directFallback` desligado) | Sem custo fora da assinatura |
 | Nome no iPhone: **Fattoo Óculos**; bundle `br.com.fattoo.oculos` | Marca da agência |
 
