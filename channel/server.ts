@@ -219,8 +219,6 @@ type WireOut =
   | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
   | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
-  | { readonly type: 'permission_request'; readonly request_id: string; readonly tool_name: string; readonly description: string; readonly input_preview: string }
-  | { readonly type: 'permission_resolved'; readonly request_id: string; readonly behavior: Verdict }
   | ({ readonly type: 'phone_action'; readonly id: string } & PhoneActionPayload)
   | { readonly type: 'memory'; readonly op: 'add' | 'remove'; readonly items: readonly string[] }
   | { readonly type: 'error'; readonly message: string }

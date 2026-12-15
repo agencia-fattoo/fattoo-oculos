@@ -23,7 +23,6 @@ const HTTP_UNSUPPORTED_MEDIA = 415
 const HTTP_TOO_MANY = 429
 const JSONRPC = '2.0'
 const PROTOCOL = '2025-06-18'
-const PERMISSION_ID = 'tbxkq'
 const TEN_MINUTES_SECONDS = 600
 /** A word that occurs exactly once splits the text into two parts. */
 const ONE_OCCURRENCE_PARTS = 2
@@ -128,11 +127,11 @@ afterAll(() => {
 })
 
 describe('MCP side', () => {
-  test('reports channel and permission capabilities as well as six tools', async () => {
+  test('reports the channel capability (no permission relay) and six tools', async () => {
     const init = received.find(m => m.id === 1)?.result ?? {}
     const caps = (init.capabilities ?? {}) as Record<string, Record<string, unknown>>
     expect(caps.experimental?.['claude/channel']).toEqual({})
-    expect(caps.experimental?.['claude/channel/permission']).toEqual({})
+    expect(caps.experimental?.['claude/channel/permission']).toBeUndefined()
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual(['edit_message', 'forget', 'phone_action', 'remember', 'reply', 'request_photo'])
   })
@@ -219,17 +218,6 @@ describe('Message flow app ↔ Claude', () => {
     expect((await authed('/upload', { method: 'POST', body: form })).status).toBe(HTTP_ACCEPTED)
     const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.request_id === request.id)
     expect(params.content).toBe('(requested photo)')
-    ws.close()
-  })
-
-  test('permission relay: approval request to the phone, answer back to Claude', async () => {
-    const { ws, inbox } = await openSocket()
-    send({ method: 'notifications/claude/channel/permission_request', params: { request_id: PERMISSION_ID, tool_name: 'Bash', description: 'List files', input_preview: 'ls' } })
-    const ask = await waitFor(() => inbox.find(m => m.type === 'permission_request'), 'permission_request')
-    expect(ask.tool_name).toBe('Bash')
-    ws.send(JSON.stringify({ type: 'permission', request_id: PERMISSION_ID, behavior: 'allow' }))
-    const verdict = await notification('notifications/claude/channel/permission', p => p.request_id === PERMISSION_ID)
-    expect(verdict.behavior).toBe('allow')
     ws.close()
   })
 })

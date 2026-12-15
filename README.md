@@ -1,3 +1,5 @@
+> **Fattoo Óculos:** versão da agência Fattoo deste projeto, com ajustes de segurança. Veja o que mudou em [FATTOO.md](FATTOO.md).
+
 <p align="center">
   <img src="ios/RayBanClaude/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="">
 </p>
@@ -292,7 +294,6 @@ Not yet. Meta also offers the glasses SDK for Android – contributions are welc
 
 ```bash
 cd channel && bun install && bun test      # 33 tests (end-to-end, Claude app bridge, helpers)
-cd server && npm ci && npm run build       # Gateway
 cd ios && xcodegen generate                # Xcode project (macOS only)
 ```
 
@@ -300,7 +301,6 @@ cd ios && xcodegen generate                # Xcode project (macOS only)
 |---|---|
 | `channel/` | Channel server (Bun): MCP channel, WebSocket for the app, dashboard, tools `reply`, `request_photo`, `phone_action`, `remember`, `forget`; `bridge.ts` = "glasses" tool for the Claude desktop app |
 | `installer/` | Windows installer (Inno Setup), built via GitHub Actions |
-| `server/` | Gateway (Node, optional): own server with API key and MCP client |
 | `ios/` | iPhone app (SwiftUI, Meta DAT SDK 1.0.1); project via XcodeGen, cloud build via GitHub Actions |
 | `docs/` | Guides, [bug list](docs/BUGFIXES.md), project page |
 
