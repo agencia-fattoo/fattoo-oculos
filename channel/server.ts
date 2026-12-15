@@ -984,7 +984,6 @@ function startHttp(hostname: string = C.LISTEN_HOST): BunServer<WsData> | undefi
 function shutdown(reason: string): void {
   log(`Shutting down (${reason})`)
   httpServer?.stop(true)
-  localServer?.stop(true)
   process.exit(0)
 }
 
@@ -1000,8 +999,8 @@ function openDashboard(): void {
 }
 
 const httpServer = startHttp()
-// Fattoo: the dashboard (QR, token) stays reachable only from this machine (e.g. via ssh -L), never from the tailnet.
-const localServer = httpServer && C.LISTEN_HOST !== '127.0.0.1' ? startHttp('127.0.0.1') : undefined
+// Fattoo: no extra 127.0.0.1 listener. With FATTOO_OCULOS_HOST set, the dashboard and /api/local (which hand out the
+// token) are unreachable: other local accounts cannot read the token. Pairing reads the token file instead.
 
 if (httpServer) {
   const best = listLanIps()[0]?.address ?? 'unknown'

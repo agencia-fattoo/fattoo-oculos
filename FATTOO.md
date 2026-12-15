@@ -9,7 +9,7 @@ Tailscale.
 | Mudança | Por quê |
 |---|---|
 | O servidor escuta só em `FATTOO_OCULOS_HOST` (IP do Tailscale); sem ele, só `127.0.0.1`. `0.0.0.0`/`::` são recusados | Não ficar aberto para qualquer rede |
-| Painel com QR e token só em `127.0.0.1` (ver por `ssh -L 18790:localhost:18790`) | O token não aparece para a rede |
+| Com `FATTOO_OCULOS_HOST` definido, o painel e o `/api/local` (que entregam o token) ficam inalcançáveis; o pareamento lê o arquivo do token | Nem a rede nem outras contas do servidor pegam o token |
 | Sem repasse de permissão para o celular (`claude/channel/permission` removido) | Uma frase com "ok" ou "manda" aprovava comando no servidor |
 | No app, aprovação e confirmação só por **toque**; por voz, só "não" cancela | Voz de outra pessoa ou palavra mal entendida não aprova nada |
 | Anexos para o celular só de dentro de `FATTOO_OCULOS_ANEXOS` (padrão `~/oculos/anexos`, fora de `~/.claude`) | Texto lido pela câmera não consegue puxar arquivo do servidor |
