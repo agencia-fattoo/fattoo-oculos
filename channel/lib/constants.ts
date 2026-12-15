@@ -17,7 +17,8 @@ export const DEFAULT_PORT = 18790
 export const MIN_PORT = 1024
 export const MAX_PORT = 65535
 export const HTTP_DEFAULT_PORT = 80
-export const LISTEN_HOST = '0.0.0.0' // LAN access from the phone
+// Fattoo: never 0.0.0.0. Set FATTOO_OCULOS_HOST to the server's Tailscale IP; default = this machine only.
+export const LISTEN_HOST = process.env.FATTOO_OCULOS_HOST || '127.0.0.1'
 
 // ── Limits ─────────────────────────────────────────────────────────────
 export const MAX_TEXT_CHARS = 8000            // user message

@@ -3,7 +3,7 @@
 // ios/Secrets.xcconfig (not committed). Template: Secrets.xcconfig.example
 
 // Bundle ID without hyphens (required by the Meta DAT SDK)
-RAYBANCLAUDE_BUNDLE_ID = com.raybanclaude.app
+RAYBANCLAUDE_BUNDLE_ID = br.com.fattoo.oculos
 
 // Apple team – leave empty; Xcode or Sideloadly set it when signing
 DEVELOPMENT_TEAM =

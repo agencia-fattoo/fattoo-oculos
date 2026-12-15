@@ -17,10 +17,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult, Notification } from '@modelcontextprotocol/sdk/types.js'
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync,
 } from 'fs'
 import { platform } from 'os'
-import { basename, extname, join } from 'path'
+import { basename, extname, join, sep } from 'path'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
 import { renderSVG } from 'uqr'
@@ -42,6 +42,8 @@ import type { PhoneActionPayload } from './lib/phone-actions.ts'
 // ── Paths & platform ───────────────────────────────────────────────────────
 const INBOX_DIR = join(STATE_DIR, 'inbox')    // Images from the phone/glasses
 const OUTBOX_DIR = join(STATE_DIR, 'outbox')  // TTS audio and attachments from Claude
+/** Fattoo: the only folder Claude may attach files from. */
+const ATTACH_ROOT = process.env.FATTOO_OCULOS_ANEXOS || join(STATE_DIR, 'anexos')
 const ENV_FILE = join(STATE_DIR, '.env')
 const TOKEN_FILE = join(STATE_DIR, '.channel-token')
 const PLATFORM = platform()
@@ -67,7 +69,9 @@ const OPEN_BROWSER: Readonly<Partial<Record<NodeJS.Platform, (url: string) => st
   linux: url => ['xdg-open', url],
 }
 
-mkdirSync(STATE_DIR, { recursive: true })
+mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 })
+if (!IS_WINDOWS) chmodSync(STATE_DIR, 0o700)
+mkdirSync(ATTACH_ROOT, { recursive: true, mode: 0o700 })
 
 // ── Logging ────────────────────────────────────────────────────────────────
 // stdout belongs to the MCP protocol – logs go to stderr only.
@@ -364,13 +368,16 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
     .filter((p): p is string => typeof p === 'string' && !!p)
     .map(p => {
       const ext = extname(p).toLowerCase()
+      // Fattoo: only files inside ATTACH_ROOT may go to the phone (protection against prompt injection)
+      const real = realpathSync(p)
+      if (!real.startsWith(realpathSync(ATTACH_ROOT) + sep)) throw new Error(`${basename(p)} is outside the attachments folder`)
       if (!ATTACH_EXT.has(ext)) throw new Error(`File type ${ext || '(no extension)'} is not allowed as an attachment`)
-      const st = statSync(p)
+      const st = statSync(real)
       if (!st.isFile()) throw new Error(`${basename(p)} is not a file`)
       if (st.size > C.MAX_ATTACHMENT_BYTES) throw new Error(`${basename(p)} is larger than ${C.MAX_ATTACHMENT_MB} MB`)
       mkdirSync(OUTBOX_DIR, { recursive: true })
       const name = `${Date.now()}-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}${ext}`
-      copyFileSync(p, join(OUTBOX_DIR, name))
+      copyFileSync(real, join(OUTBOX_DIR, name))
       return { name: basename(p), url: `/files/${name}` }
     })
 }
@@ -393,7 +400,7 @@ const INSTRUCTIONS = [
   '',
   'ANSWERS:',
   '- Reply ONLY via the reply tool and pass the message_id as reply_to – your normal transcript output never reaches the phone.',
-  '- Answer in the language the user speaks (usually German). The answer is read aloud: 1–3 short sentences,',
+  '- Answer in the language the user speaks (usually Brazilian Portuguese). The answer is read aloud: 1–3 short sentences,',
   '  no Markdown, no lists, no emojis, unless the user asks for detail.',
   '- Before risky actions (sending messages or emails, purchases, deleting) ask the user via reply and wait for a yes.',
   '',
@@ -419,8 +426,8 @@ const mcp = new Server(
   {
     capabilities: {
       tools: {},
-      // Permission relay: only acceptable because every sender is authenticated by token
-      experimental: { 'claude/channel': {}, 'claude/channel/permission': {} },
+      // Fattoo: no permission relay – tool approvals never go to the phone (they could be approved by voice).
+      experimental: { 'claude/channel': {} },
     },
     instructions: INSTRUCTIONS,
   },
@@ -435,7 +442,7 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Reply text (spoken aloud – keep it short, no Markdown)' },
         reply_to: { type: 'string', description: 'message_id this answers' },
-        files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach, only from the attachments folder (images, PDF, text, audio; max 5)' },
       },
       required: ['text'],
     },
@@ -681,9 +688,9 @@ function deliver(msg: Inbound): void {
 
 function saveImage(buf: Uint8Array, source: Source): NonNullable<Inbound['image']> {
   const ext = requireImage(buf)
-  mkdirSync(INBOX_DIR, { recursive: true })
+  mkdirSync(INBOX_DIR, { recursive: true, mode: 0o700 })
   const path = join(INBOX_DIR, `${Date.now()}-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}-${source}${ext}`)
-  writeFileSync(path, buf)
+  writeFileSync(path, buf, { mode: C.PRIVATE_FILE_MODE })
   return { path, bytes: buf.length }
 }
 
@@ -977,11 +984,11 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
 }
 
 // ── Starting the server ─────────────────────────────────────────────────────────
-function startHttp(): BunServer<WsData> | undefined {
+function startHttp(hostname: string = C.LISTEN_HOST): BunServer<WsData> | undefined {
   try {
     return Bun.serve<WsData, never>({
       port: PORT,
-      hostname: C.LISTEN_HOST,
+      hostname,
       maxRequestBodySize: C.MAX_REQUEST_BYTES,
       async fetch(req, server) {
         try {
@@ -1022,6 +1029,7 @@ function startHttp(): BunServer<WsData> | undefined {
 function shutdown(reason: string): void {
   log(`Shutting down (${reason})`)
   httpServer?.stop(true)
+  localServer?.stop(true)
   process.exit(0)
 }
 
@@ -1037,6 +1045,8 @@ function openDashboard(): void {
 }
 
 const httpServer = startHttp()
+// Fattoo: the dashboard (QR, token) stays reachable only from this machine (e.g. via ssh -L), never from the tailnet.
+const localServer = httpServer && C.LISTEN_HOST !== '127.0.0.1' ? startHttp('127.0.0.1') : undefined
 
 if (httpServer) {
   const best = listLanIps()[0]?.address ?? 'unknown'

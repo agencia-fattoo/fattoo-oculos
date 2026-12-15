@@ -41,7 +41,7 @@ struct ClaudeConfig: Codable, Equatable {
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
     /// PC unreachable → automatically ask directly (only with an API key)
-    var directFallback: Bool = true
+    var directFallback: Bool = false // Fattoo: no paid API fallback
     /// Web search in direct mode (weather, opening hours …; costs extra per search)
     var webSearchEnabled: Bool = true
     /// Memory: Claude remembers what you tell it about yourself (stored only on this iPhone)
@@ -64,6 +64,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     static let defaultPort = 18790
     static let supportedLanguages: [(code: String, name: String)] = [
+        ("pt-BR", "Português (Brasil)"),
         ("de-DE", "Deutsch"), ("de-AT", "Deutsch (Österreich)"), ("de-CH", "Deutsch (Schweiz)"),
         ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("fr-FR", "French"),
         ("es-MX", "Spanish (Mexico)"), ("es-US", "Spanish (US)"), ("es-ES", "Spanish (Spain)"),("it-IT", "Italian"), ("tr-TR", "Turkish"), ("pl-PL", "Polish"),
@@ -73,7 +74,7 @@ struct ClaudeConfig: Codable, Equatable {
         let preferred = Locale.preferredLanguages.first ?? "en-US"
         return supportedLanguages.first { preferred.hasPrefix($0.code) }?.code
             ?? supportedLanguages.first { preferred.hasPrefix(String($0.code.prefix(2))) }?.code
-            ?? "en-US"
+            ?? "pt-BR"
     }
 
     private enum CodingKeys: String, CodingKey {
