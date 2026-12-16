@@ -159,6 +159,10 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Número do comando (não muda quando só o trecho recomeça) – o timer de silêncio vale para o comando inteiro
     private var commandSession = 0
     private var segmentRestarts = 0
+    /// Teto do comando inteiro: em lugar barulhento quase nunca há silêncio, e a fala dos outros não pode ir crescendo
+    private var commandStartedAt = Date.distantFuture
+    private let maxCommandDuration: TimeInterval = 45
+    private let maxCommandChars = 1500
     /// Command came via the wake word → only the part after it counts
     private var viaWakeWord = false
     /// Every recognition session gets a number – callbacks from old sessions are ignored
@@ -245,6 +249,7 @@ final class SpeechManager: NSObject, ObservableObject {
         committedText = ""
         lastPartial = ""
         segmentRestarts = 0
+        commandStartedAt = mode == .command ? Date() : .distantFuture
         listenMode = mode
 
         if mode == .standby {
@@ -281,6 +286,8 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.generation == session, self.listenMode != nil else { return }
                 if let text { self.handleTranscript(text, isFinal: isFinal) }
+                // handleTranscript pode ter aberto um trecho novo: o erro deste já não vale
+                guard self.generation == session, self.listenMode != nil else { return }
                 if failed && !self.pauseHandled {
                     // Fattoo: no meio de um comando, trecho que acabou não encerra a escuta
                     if self.listenMode == .command && !self.transcribedText.isEmpty {
@@ -301,7 +308,7 @@ final class SpeechManager: NSObject, ObservableObject {
             return
         }
         segmentRestarts += 1
-        guard segmentRestarts <= 30 else { // reconhecedor falhando em sequência: manda o que tem
+        guard segmentRestarts <= 30, Date().timeIntervalSince(commandStartedAt) <= maxCommandDuration else { // reconhecedor falhando em sequência: manda o que tem
             handlePause()
             return
         }
@@ -399,6 +406,7 @@ final class SpeechManager: NSObject, ObservableObject {
             // Nothing is shown in standby – only listening for the wake word
             guard let command = WakeWord.command(in: text) else { return }
             listenMode = .command
+            commandStartedAt = Date()
             viaWakeWord = true
             standbyRefreshTimer?.invalidate()
             standbyRefreshTimer = nil
@@ -414,7 +422,8 @@ final class SpeechManager: NSObject, ObservableObject {
             noSpeechTimer?.invalidate()
             noSpeechTimer = nil
             // Só o primeiro trecho traz a palavra de ativação
-            let segment = viaWakeWord && committedText.isEmpty ? (WakeWord.command(in: text) ?? text) : text
+            // Se o reconhecedor reescrever a palavra de ativação, fica o último comando extraído (nunca a conversa da espera)
+            let segment = viaWakeWord && committedText.isEmpty ? (WakeWord.command(in: text) ?? lastPartial) : text
             // O reconhecedor às vezes recomeça o texto dentro do mesmo trecho: guarda o que veio antes
             let previous = lastPartial.trimmingCharacters(in: .whitespacesAndNewlines)
             let current = segment.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -425,7 +434,12 @@ final class SpeechManager: NSObject, ObservableObject {
             lastPartial = segment
             transcribedText = Self.joined(committedText, segment)
             guard !transcribedText.isEmpty else { return }
-            if !current.isEmpty { resetSilenceTimer() } // só palavra nova adia o envio
+            if Date().timeIntervalSince(commandStartedAt) > maxCommandDuration || transcribedText.count > maxCommandChars {
+                transcribedText = String(transcribedText.prefix(maxCommandChars))
+                handlePause() // teto: manda o que tem e para de ouvir
+                return
+            }
+            if !current.isEmpty, current != previous { resetSilenceTimer() } // só palavra nova adia o envio
             if isFinal { continueCommand() } // só o silêncio configurado manda o comando
         case nil:
             break
