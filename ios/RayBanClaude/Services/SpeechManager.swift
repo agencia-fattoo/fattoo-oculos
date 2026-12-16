@@ -152,6 +152,13 @@ final class SpeechManager: NSObject, ObservableObject {
     private var standbyRefreshTimer: Timer?
     private var pauseThreshold: TimeInterval = 1.5
     private var pauseHandled = false
+    /// Fattoo: o que já foi dito em trechos anteriores do mesmo comando. O reconhecedor do iPhone fecha o trecho
+    /// numa pausa e recomeça do zero; sem isto o começo da frase se perdia ou o comando saía antes da hora.
+    private var committedText = ""
+    private var lastPartial = ""
+    /// Número do comando (não muda quando só o trecho recomeça) – o timer de silêncio vale para o comando inteiro
+    private var commandSession = 0
+    private var segmentRestarts = 0
     /// Command came via the wake word → only the part after it counts
     private var viaWakeWord = false
     /// Every recognition session gets a number – callbacks from old sessions are ignored
@@ -226,13 +233,7 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         try ensureEngineRunning()
 
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        request.contextualStrings = WakeWord.contextualStrings
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
-        }
+        let request = makeRequest(recognizer)
         recognitionRequest = request
         sink.set(request)
 
@@ -241,6 +242,9 @@ final class SpeechManager: NSObject, ObservableObject {
         pauseHandled = false
         viaWakeWord = false
         transcribedText = ""
+        committedText = ""
+        lastPartial = ""
+        segmentRestarts = 0
         listenMode = mode
 
         if mode == .standby {
@@ -255,6 +259,21 @@ final class SpeechManager: NSObject, ObservableObject {
             startNoSpeechTimer(noSpeechTimeout, session: session)
         }
 
+        startRecognitionTask(recognizer, request: request, session: session)
+    }
+
+    private func makeRequest(_ recognizer: SFSpeechRecognizer) -> SFSpeechAudioBufferRecognitionRequest {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.addsPunctuation = true
+        request.contextualStrings = WakeWord.contextualStrings
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
+        }
+        return request
+    }
+
+    private func startRecognitionTask(_ recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest, session: Int) {
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
@@ -262,13 +281,54 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.generation == session, self.listenMode != nil else { return }
                 if let text { self.handleTranscript(text, isFinal: isFinal) }
-                if failed && !self.pauseHandled { self.handleRecognitionEnd() }
+                if failed && !self.pauseHandled {
+                    // Fattoo: no meio de um comando, trecho que acabou não encerra a escuta
+                    if self.listenMode == .command && !self.transcribedText.isEmpty {
+                        self.continueCommand()
+                    } else {
+                        self.handleRecognitionEnd()
+                    }
+                }
             }
         }
     }
 
+    /// Fattoo: o iPhone fechou o trecho (pausa) – guarda o que já foi dito e continua ouvindo no mesmo comando.
+    /// Quem encerra é só o silêncio configurado ("Send after speech pause").
+    private func continueCommand() {
+        guard listenMode == .command, let recognizer = speechRecognizer, recognizer.isAvailable else {
+            handlePause()
+            return
+        }
+        segmentRestarts += 1
+        guard segmentRestarts <= 30 else { // reconhecedor falhando em sequência: manda o que tem
+            handlePause()
+            return
+        }
+        committedText = transcribedText
+        lastPartial = ""
+        recognitionRequest?.endAudio()
+        recognitionTask?.cancel()
+        let request = makeRequest(recognizer)
+        recognitionRequest = request
+        sink.set(request)
+        generation += 1 // descarta o que ainda vier do trecho velho; o timer de silêncio continua valendo
+        let session = generation
+        if silenceTimer == nil { resetSilenceTimer() }
+        startRecognitionTask(recognizer, request: request, session: session)
+    }
+
+    private static func joined(_ first: String, _ second: String) -> String {
+        let a = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = second.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return a + " " + b
+    }
+
     func stopListening() {
         generation += 1 // discard in-flight callbacks
+        commandSession += 1
         silenceTimer?.invalidate()
         silenceTimer = nil
         noSpeechTimer?.invalidate()
@@ -353,10 +413,20 @@ final class SpeechManager: NSObject, ObservableObject {
         case .command:
             noSpeechTimer?.invalidate()
             noSpeechTimer = nil
-            transcribedText = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
+            // Só o primeiro trecho traz a palavra de ativação
+            let segment = viaWakeWord && committedText.isEmpty ? (WakeWord.command(in: text) ?? text) : text
+            // O reconhecedor às vezes recomeça o texto dentro do mesmo trecho: guarda o que veio antes
+            let previous = lastPartial.trimmingCharacters(in: .whitespacesAndNewlines)
+            let current = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+            if previous.count >= 8, current.count < previous.count / 2,
+               !previous.lowercased().hasPrefix(current.lowercased()) {
+                committedText = Self.joined(committedText, previous)
+            }
+            lastPartial = segment
+            transcribedText = Self.joined(committedText, segment)
             guard !transcribedText.isEmpty else { return }
-            resetSilenceTimer()
-            if isFinal { handlePause() }
+            if !current.isEmpty { resetSilenceTimer() } // só palavra nova adia o envio
+            if isFinal { continueCommand() } // só o silêncio configurado manda o comando
         case nil:
             break
         }
@@ -397,10 +467,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
-        let session = generation
+        let session = commandSession
         silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == session else { return }
+                guard let self, self.commandSession == session else { return }
                 self.handlePause()
             }
         }
