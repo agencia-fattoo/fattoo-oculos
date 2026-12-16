@@ -20,7 +20,7 @@ function raiz(): string {
 const ID = 'a'.repeat(32)
 
 describe('pedido', () => {
-  test('grava JSON com id aleatório, sem sobra de .tmp', () => {
+  test.skipIf(process.platform === 'win32')('grava JSON com id aleatório, sem sobra de .tmp', () => {
     const r = raiz()
     const id = gravarPedido(r, '  faz uma proposta pro Calore ‮ ')
     expect(id).toMatch(/^[0-9a-f]{32}$/)
@@ -41,7 +41,7 @@ describe('pedido', () => {
 })
 
 describe('foto', () => {
-  test('só da inbox, gravada antes do pedido, 0640', () => {
+  test.skipIf(process.platform === 'win32')('só da inbox, gravada antes do pedido, 0640', () => {
     const r = raiz()
     const inbox = mkdtempSync(join(tmpdir(), 'inbox-'))
     writeFileSync(join(inbox, 'a.jpg'), Buffer.from([0xff, 0xd8, 0xff, 1, 2]))
@@ -51,7 +51,7 @@ describe('foto', () => {
     expect(statSync(join(r, 'pedidos', `${id}.jpg`)).mode & 0o777).toBe(0o640)
   })
 
-  test('recusa fora da inbox, link para fora, tipo errado e vazio', () => {
+  test.skipIf(process.platform === 'win32')('recusa fora da inbox, link para fora, tipo errado e vazio', () => {
     const inbox = mkdtempSync(join(tmpdir(), 'inbox-'))
     const fora = mkdtempSync(join(tmpdir(), 'fora-'))
     writeFileSync(join(fora, 'segredo.jpg'), 'x')
@@ -87,7 +87,8 @@ describe('resposta', () => {
     expect(readdirSync(pasta)).toEqual([])
   })
 
-  test('não segue link simbólico nem aceita arquivo grande', () => {
+  // A ponte só roda no servidor Linux; no Windows não há O_NOFOLLOW nem dono de arquivo
+  test.skipIf(process.platform === 'win32')('não segue link simbólico nem aceita arquivo grande', () => {
     const r = raiz()
     const pasta = join(r, 'respostas')
     const segredo = join(r, 'segredo.json')
