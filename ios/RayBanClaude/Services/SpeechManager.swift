@@ -413,6 +413,7 @@ final class SpeechManager: NSObject, ObservableObject {
             Chime.shared.play()
             onWakeWord?()
             transcribedText = command
+            lastPartial = command
             if command.isEmpty {
                 startNoSpeechTimer(wakeCommandTimeout, session: generation)
             } else {
